@@ -26,6 +26,11 @@ router.post('/api/oauth/start', webUiAuthRequiredMiddleware, async (ctx) => {
     ctx.body = { code: '400', message: err.message };
   }
 });
+
+router.post('/api/oauth/active', webUiAuthRequiredMiddleware, async (ctx) => {
+  ctx.body = { code: '200', data: await oauthRecovery.active(ctx.request.body?.email) };
+});
+
 router.post('/api/oauth/status', webUiAuthRequiredMiddleware, async (ctx) => {
   ctx.body = { code: '200', data: await oauthRecovery.status(ctx.request.body?.session_id) };
 });
