@@ -1,4 +1,6 @@
 const Imap = require('node-imap');
+const crypto = require('crypto');
+const { saveRotatedRefreshToken } = require('./accounts');
 const simpleParser = require("mailparser").simpleParser;
 const { setRedisKey, getRedisKey } = require('./RedisService');
 const { autoAgent } = require('./ProxyService');
@@ -18,7 +20,7 @@ const use_graph_api = async (refresh_token, client_id, mailbox, email, socks5, h
         temp_mailbox = 'junkemail';
     }
 
-    const redis_name = 'graph_api_result_' + email + '_access_token'
+    const redis_name = 'graph_api_result_' + email + '_' + crypto.createHash('sha256').update(client_id).digest('hex').slice(0, 16) + '_access_token'
     const redis_result = await getRedisKey(redis_name)
 
     if (redis_result) {
@@ -41,7 +43,7 @@ const use_graph_api = async (refresh_token, client_id, mailbox, email, socks5, h
             'client_id': client_id,
             'grant_type': 'refresh_token',
             'refresh_token': refresh_token,
-            'scope': 'https://graph.microsoft.com/.default'
+            'scope': 'offline_access User.Read Mail.Read'
         }).toString()
     });
 
@@ -55,10 +57,13 @@ const use_graph_api = async (refresh_token, client_id, mailbox, email, socks5, h
     try {
 
         const data = JSON.parse(responseText);
-        const status = data.scope.indexOf('https://graph.microsoft.com/Mail.Read') != -1
+        const status = String(data.scope || '').split(/\s+/).some((scope) => scope === 'Mail.Read' || scope.endsWith('/Mail.Read'));
+        if (data.refresh_token && data.refresh_token !== refresh_token) {
+            await saveRotatedRefreshToken(email, client_id, refresh_token, data.refresh_token);
+        }
 
         if (status) {
-            await setRedisKey(redis_name, data.access_token, data.expires_in - 60)
+            await setRedisKey(redis_name, data.access_token, Math.max(60, Number(data.expires_in || 3600) - 60))
         }
 
         return {
@@ -116,7 +121,7 @@ const use_get_graph_emails = async (graph_api_result, top = 10000, email, socks5
 
 const use_imap_api = async (refresh_token, client_id, email, socks5, http) => {
 
-    const redis_name = 'imap_api_result_' + email + '_access_token'
+    const redis_name = 'imap_api_result_' + email + '_' + crypto.createHash('sha256').update(client_id).digest('hex').slice(0, 16) + '_access_token'
     const redis_result = await getRedisKey(redis_name)
 
     if (redis_result) {
@@ -149,7 +154,10 @@ const use_imap_api = async (refresh_token, client_id, email, socks5, http) => {
 
     try {
         const data = JSON.parse(responseText);
-        await setRedisKey(redis_name, data.access_token, data.expires_in - 60)
+        if (data.refresh_token && data.refresh_token !== refresh_token) {
+            await saveRotatedRefreshToken(email, client_id, refresh_token, data.refresh_token);
+        }
+        await setRedisKey(redis_name, data.access_token, Math.max(60, Number(data.expires_in || 3600) - 60))
         return {
             access_token: data.access_token,
         };
