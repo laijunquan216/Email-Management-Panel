@@ -1,5 +1,6 @@
 const fs = require('fs/promises');
 const path = require('path');
+const crypto = require('crypto');
 const pool = require('../utils/db');
 const logger = require('../utils/logger');
 const { encryptText, decryptText } = require('../utils/secureStorage');
@@ -18,6 +19,7 @@ const normalizeItem = (item = {}) => ({
   refresh_token: String(item.refresh_token || ''),
   note: String(item.note || ''),
   tokenStatus: String(item.tokenStatus || '未检测'),
+  tokenRevision: String(item.tokenRevision || ''),
 });
 
 const ensureFileStore = async () => {
@@ -81,6 +83,8 @@ const ensureStorage = async () => {
   initialized = true;
 };
 
+const tokenRevision = (clientId, refreshToken) => crypto.createHash('sha256').update(String(clientId || '') + '\\0' + String(refreshToken || '')).digest('hex');
+
 const mapRowsToAccounts = (rows) => rows.map((row) => ({
   email: row.email,
   password: decryptText(row.password_enc),
@@ -88,6 +92,7 @@ const mapRowsToAccounts = (rows) => rows.map((row) => ({
   refresh_token: decryptText(row.refresh_token_enc),
   note: row.note || '',
   tokenStatus: row.token_status || '未检测',
+  tokenRevision: tokenRevision(row.client_id, decryptText(row.refresh_token_enc)),
 }));
 
 const listAccountsByDb = async (ownerId) => {
@@ -111,9 +116,16 @@ const replaceAccountsByDb = async (cleanList, ownerId) => {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
+    const [existingRows] = await conn.query('SELECT email, client_id, refresh_token_enc FROM mail_accounts WHERE owner_id = ? FOR UPDATE', [ownerId]);
+    const existing = new Map(existingRows.map(row => [row.email, row]));
     await conn.query('UPDATE mail_accounts SET is_deleted = 1 WHERE owner_id = ?', [ownerId]);
 
     for (const item of cleanList) {
+      const old = existing.get(item.email);
+      const oldToken = old ? decryptText(old.refresh_token_enc) : '';
+      const canReplaceCredentials = !old || (item.tokenRevision && item.tokenRevision === tokenRevision(old.client_id, oldToken));
+      const savedClientId = canReplaceCredentials ? item.client_id : old.client_id;
+      const savedToken = canReplaceCredentials ? item.refresh_token : oldToken;
       await conn.query(
         `INSERT INTO mail_accounts (owner_id, email, password_enc, client_id, refresh_token_enc, note, token_status, is_deleted)
          VALUES (?, ?, ?, ?, ?, ?, ?, 0)
@@ -128,8 +140,8 @@ const replaceAccountsByDb = async (cleanList, ownerId) => {
           ownerId,
           item.email,
           encryptText(item.password),
-          item.client_id,
-          encryptText(item.refresh_token),
+          savedClientId,
+          encryptText(savedToken),
           item.note,
           item.tokenStatus,
         ]
@@ -148,17 +160,23 @@ const replaceAccountsByDb = async (cleanList, ownerId) => {
 const replaceAccountsByFile = async (cleanList, ownerId) => {
   const rows = await readFileRows();
   const remainRows = rows.filter((row) => row.owner_id !== ownerId);
-  const nextRows = cleanList.map((item) => ({
+  const oldByEmail = new Map(rows.filter((r) => r.owner_id === ownerId).map((r) => [r.email, r]));
+  const nextRows = cleanList.map((item) => {
+    const old = oldByEmail.get(item.email);
+    const oldToken = old ? decryptText(old.refresh_token_enc) : '';
+    const canReplaceCredentials = !old || (item.tokenRevision && item.tokenRevision === tokenRevision(old.client_id, oldToken));
+    return ({
     owner_id: ownerId,
     email: item.email,
     password_enc: encryptText(item.password),
-    client_id: item.client_id,
-    refresh_token_enc: encryptText(item.refresh_token),
+    client_id: canReplaceCredentials ? item.client_id : old.client_id,
+    refresh_token_enc: encryptText(canReplaceCredentials ? item.refresh_token : oldToken),
     note: item.note,
     token_status: item.tokenStatus,
     is_deleted: 0,
     updated_at: new Date().toISOString(),
-  }));
+  });
+  });
   await writeFileRows(remainRows.concat(nextRows));
 };
 
