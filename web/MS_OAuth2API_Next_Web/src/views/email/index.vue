@@ -118,14 +118,19 @@
 
     <el-dialog v-model="reauthDialogVisible" title="重新授权 Outlook 邮箱" width="560" @closed="closeReauth">
       <p>正在恢复：<strong>{{ reauthEmail }}</strong></p>
-      <p>请在微软官方页面登录上面这个邮箱，并按照提示完成安全验证。</p>
-      <template v-if="reauthVerificationUri">
+      <p>请在微软官方页面登录这个邮箱，并按照提示完成安全验证。</p>
+      <el-button type="info" plain @click="copyReauthPassword">复制此邮箱的密码</el-button>
+      <p><el-text type="info">关闭此弹窗后服务器仍会继续处理授权，重新点击“重新授权”可查看进度，不必重新登录。</el-text></p>
+      <template v-if="reauthVerificationUri && reauthState === 'pending'">
         <p>微软提供的验证码：</p>
         <el-input :model-value="reauthUserCode" readonly />
         <p><a :href="reauthVerificationUri" target="_blank" rel="noopener noreferrer">打开微软官方验证页面</a></p>
       </template>
       <p>{{ reauthMessage }}</p>
-      <template #footer><el-button @click="reauthDialogVisible = false">关闭</el-button></template>
+      <template #footer>
+        <el-button v-if="reauthState === 'error' || reauthState === 'expired' || reauthState === 'success'" type="primary" @click="createNewReauth">重新生成授权码</el-button>
+        <el-button @click="reauthDialogVisible = false">关闭（后台继续）</el-button>
+      </template>
     </el-dialog>
 
     <el-dialog v-model="dialogEmailVisible" :title="postTitle" width="1000">
@@ -180,6 +185,8 @@ const reauthEmail = ref('')
 const reauthMessage = ref('')
 const reauthUserCode = ref('')
 const reauthVerificationUri = ref('')
+const reauthState = ref('pending')
+const reauthPassword = ref('')
 let reauthSessionId = ''
 let reauthTimer: number | undefined
 
@@ -188,6 +195,20 @@ const closeReauth = () => {
   reauthSessionId = ''
   reauthUserCode.value = ''
   reauthVerificationUri.value = ''
+  reauthPassword.value = ''
+}
+
+const copyReauthPassword = async () => {
+  if (!reauthPassword.value) {
+    ElMessage.warning('此邮箱没有保存密码')
+    return
+  }
+  try {
+    await navigator.clipboard.writeText(reauthPassword.value)
+    ElMessage.success('邮箱密码已复制')
+  } catch (_error) {
+    ElMessage.error('无法复制，请使用 HTTPS 打开面板或在编辑页面查看密码')
+  }
 }
 
 const oauthApi = async (path: string, body: object) => {
@@ -202,46 +223,81 @@ const oauthApi = async (path: string, body: object) => {
   return data.data
 }
 
+const applyReauthSession = (result: any) => {
+  reauthSessionId = result.session_id || ''
+  reauthUserCode.value = result.user_code || ''
+  reauthVerificationUri.value = result.verification_uri || ''
+  reauthState.value = result.status || 'pending'
+  reauthMessage.value = result.message || ''
+}
+
 const pollReauth = async () => {
-  if (!reauthDialogVisible.value || !reauthSessionId) return
+  const id = reauthSessionId
+  if (!reauthDialogVisible.value || !id || reauthState.value !== 'pending') return
   try {
-    const result = await oauthApi('/api/oauth/status', { session_id: reauthSessionId })
-    reauthMessage.value = result.message || ''
+    const result = await oauthApi('/api/oauth/status', { session_id: id })
+    if (!reauthDialogVisible.value || reauthSessionId !== id) return
+    applyReauthSession(result)
     if (result.status === 'success') {
-      // Discard potentially stale browser credentials before any further edits/syncs.
       window.clearTimeout(syncTimer)
-      reauthSessionId = ''
       await fetchServerList()
       ElMessage.success('微软授权已保存，请点击检测确认收信')
       return
     }
-    if (result.status !== 'pending') {
-      reauthSessionId = ''
-      return
-    }
+    if (result.status !== 'pending') return
   } catch (_error) {
-    reauthMessage.value = '检查授权失败，请稍后重试'
+    reauthMessage.value = '暂时无法获取授权状态，稍后自动重试'
   }
-  if (reauthSessionId && reauthDialogVisible.value) {
+  if (reauthSessionId === id && reauthDialogVisible.value) {
     reauthTimer = window.setTimeout(pollReauth, 6000)
+  }
+}
+
+const createNewReauth = async () => {
+  if (!reauthEmail.value) return
+  window.clearTimeout(reauthTimer)
+  reauthSessionId = ''
+  reauthMessage.value = '正在向微软申请授权码...'
+  reauthState.value = 'pending'
+  try {
+    const mailbox = reauthEmail.value
+    const result = await oauthApi('/api/oauth/start', { email: mailbox })
+    if (!reauthDialogVisible.value || reauthEmail.value !== mailbox) return
+    applyReauthSession(result)
+    reauthMessage.value = '请在微软页面输入验证码、登录并完成验证；关闭窗口不影响后台处理'
+    reauthTimer = window.setTimeout(pollReauth, 5000)
+  } catch (error) {
+    reauthState.value = 'error'
+    reauthMessage.value = error instanceof Error ? error.message : '无法开始授权'
   }
 }
 
 const startReauth = async (row: Email) => {
   closeReauth()
   reauthEmail.value = row.email
-  reauthMessage.value = '正在向微软申请授权码...'
+  reauthPassword.value = row.password
+  reauthMessage.value = '正在查询已有授权任务...'
+  reauthState.value = 'pending'
   reauthDialogVisible.value = true
   try {
-    const result = await oauthApi('/api/oauth/start', { email: row.email })
+    const existing = await oauthApi('/api/oauth/active', { email: row.email })
     if (!reauthDialogVisible.value || reauthEmail.value !== row.email) return
-    reauthSessionId = result.session_id
-    reauthUserCode.value = result.user_code
-    reauthVerificationUri.value = result.verification_uri
-    reauthMessage.value = '请在微软页面输入验证码、登录并完成验证；此页面将自动检测结果'
-    reauthTimer = window.setTimeout(pollReauth, Math.max(5000, Number(result.interval || 5) * 1000))
+    if (!existing) {
+      await createNewReauth()
+      return
+    }
+    applyReauthSession(existing)
+    if (existing.status === 'success') {
+      window.clearTimeout(syncTimer)
+      await fetchServerList()
+      return
+    }
+    if (existing.status === 'pending') {
+      reauthTimer = window.setTimeout(pollReauth, 2000)
+    }
   } catch (error) {
-    reauthMessage.value = error instanceof Error ? error.message : '无法开始授权'
+    reauthState.value = 'error'
+    reauthMessage.value = error instanceof Error ? error.message : '查询授权任务失败'
   }
 }
 
