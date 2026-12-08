@@ -210,7 +210,47 @@ const saveOAuthCredentials = async (email, clientId, refreshToken) => {
   return true;
 };
 
+
+/** Save token rotation only if the record still contains the token used in the request. */
+const saveRotatedRefreshToken = async (email, clientId, oldToken, newToken) => {
+  if (!email || !clientId || !oldToken || !newToken || oldToken === newToken) return false;
+  await ensureStorage();
+  if (storageMode === 'db') {
+    const conn = await pool.getConnection();
+    try {
+      await conn.beginTransaction();
+      const [rows] = await conn.query(
+        'SELECT client_id, refresh_token_enc FROM mail_accounts WHERE owner_id = ? AND email = ? AND is_deleted = 0 FOR UPDATE',
+        [DEFAULT_OWNER, email]
+      );
+      if (rows.length !== 1 || rows[0].client_id !== clientId || decryptText(rows[0].refresh_token_enc) !== oldToken) {
+        await conn.rollback();
+        return false;
+      }
+      await conn.query(
+        'UPDATE mail_accounts SET refresh_token_enc = ? WHERE owner_id = ? AND email = ? AND is_deleted = 0',
+        [encryptText(newToken), DEFAULT_OWNER, email]
+      );
+      await conn.commit();
+      return true;
+    } catch (error) {
+      await conn.rollback();
+      throw error;
+    } finally {
+      conn.release();
+    }
+  }
+  const rows = await readFileRows();
+  const index = rows.findIndex((row) => row.owner_id === DEFAULT_OWNER && row.email === email && !row.is_deleted);
+  if (index < 0 || rows[index].client_id !== clientId || decryptText(rows[index].refresh_token_enc) !== oldToken) return false;
+  rows[index].refresh_token_enc = encryptText(newToken);
+  rows[index].updated_at = new Date().toISOString();
+  await writeFileRows(rows);
+  return true;
+};
+
 module.exports = {
+  saveRotatedRefreshToken,
   saveOAuthCredentials,
   listAccounts,
   replaceAccounts,
