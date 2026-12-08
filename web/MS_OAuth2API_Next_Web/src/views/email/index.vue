@@ -66,7 +66,7 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="340">
+        <el-table-column label="操作" width="450">
           <template #default="scope">
             <div class="op-btns">
               <el-button size="small" type="primary" @click="handleEdit(scope.row, scope.$index)">编辑</el-button>
@@ -163,6 +163,7 @@ interface Email {
   refresh_token: string
   note: string
   tokenStatus: string
+  tokenRevision?: string
 }
 
 interface Post {
