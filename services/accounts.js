@@ -180,7 +180,38 @@ const replaceAccounts = async (list = [], ownerId = DEFAULT_OWNER) => {
 
 const getStorageMode = () => storageMode;
 
+
+/**
+ * Replace credentials for an EXISTING mailbox only. Never create accounts from
+ * an OAuth callback. The user must have selected an account in the Web UI.
+ */
+const saveOAuthCredentials = async (email, clientId, refreshToken) => {
+  if (!email || !clientId || !refreshToken) throw new Error('Missing OAuth credentials');
+  await ensureStorage();
+  if (storageMode === 'db') {
+    const [result] = await pool.query(
+      "UPDATE mail_accounts SET client_id = ?, refresh_token_enc = ?, token_status = '未检测' WHERE owner_id = ? AND email = ? AND is_deleted = 0",
+      [clientId, encryptText(refreshToken), DEFAULT_OWNER, email]
+    );
+    return result.affectedRows === 1;
+  }
+
+  const rows = await readFileRows();
+  const index = rows.findIndex((row) => row.owner_id === DEFAULT_OWNER && row.email === email && !row.is_deleted);
+  if (index < 0) return false;
+  rows[index] = {
+    ...rows[index],
+    client_id: clientId,
+    refresh_token_enc: encryptText(refreshToken),
+    token_status: '未检测',
+    updated_at: new Date().toISOString(),
+  };
+  await writeFileRows(rows);
+  return true;
+};
+
 module.exports = {
+  saveOAuthCredentials,
   listAccounts,
   replaceAccounts,
   getStorageMode,
