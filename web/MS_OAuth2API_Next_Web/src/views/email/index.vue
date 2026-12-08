@@ -70,6 +70,7 @@
           <template #default="scope">
             <div class="op-btns">
               <el-button size="small" type="primary" @click="handleEdit(scope.row, scope.$index)">编辑</el-button>
+              <el-button size="small" type="warning" @click="startReauth(scope.row)">重新授权</el-button>
               <el-button size="small" type="success" @click="handleInbox(scope.row)">收件箱</el-button>
               <el-button size="small" type="success" @click="handleTrash(scope.row)">垃圾箱</el-button>
               <el-button size="small" type="danger" @click="handleDelete(scope.row, scope.$index)">删除</el-button>
@@ -115,6 +116,18 @@
       </template>
     </el-dialog>
 
+    <el-dialog v-model="reauthDialogVisible" title="重新授权 Outlook 邮箱" width="560" @closed="closeReauth">
+      <p>正在恢复：<strong>{{ reauthEmail }}</strong></p>
+      <p>请在微软官方页面登录上面这个邮箱，并按照提示完成安全验证。</p>
+      <template v-if="reauthVerificationUri">
+        <p>微软提供的验证码：</p>
+        <el-input :model-value="reauthUserCode" readonly />
+        <p><a :href="reauthVerificationUri" target="_blank" rel="noopener noreferrer">打开微软官方验证页面</a></p>
+      </template>
+      <p>{{ reauthMessage }}</p>
+      <template #footer><el-button @click="reauthDialogVisible = false">关闭</el-button></template>
+    </el-dialog>
+
     <el-dialog v-model="dialogEmailVisible" :title="postTitle" width="1000">
       <el-button type="primary" @click="handleReceive" :loading="postLoading">收取新邮件</el-button>
       <el-button type="danger" @click="handleClear">清空</el-button>
@@ -158,6 +171,77 @@ interface Post {
   text: string
   html: string
   date: string
+}
+
+
+const reauthDialogVisible = ref(false)
+const reauthEmail = ref('')
+const reauthMessage = ref('')
+const reauthUserCode = ref('')
+const reauthVerificationUri = ref('')
+let reauthSessionId = ''
+let reauthTimer: number | undefined
+
+const closeReauth = () => {
+  window.clearTimeout(reauthTimer)
+  reauthSessionId = ''
+  reauthUserCode.value = ''
+  reauthVerificationUri.value = ''
+}
+
+const oauthApi = async (path: string, body: object) => {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(body),
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok || data.code !== '200') throw new Error(data.message || '请求失败')
+  return data.data
+}
+
+const pollReauth = async () => {
+  if (!reauthDialogVisible.value || !reauthSessionId) return
+  try {
+    const result = await oauthApi('/api/oauth/status', { session_id: reauthSessionId })
+    reauthMessage.value = result.message || ''
+    if (result.status === 'success') {
+      // Discard potentially stale browser credentials before any further edits/syncs.
+      window.clearTimeout(syncTimer)
+      reauthSessionId = ''
+      await fetchServerList()
+      ElMessage.success('微软授权已保存，请点击检测确认收信')
+      return
+    }
+    if (result.status !== 'pending') {
+      reauthSessionId = ''
+      return
+    }
+  } catch (_error) {
+    reauthMessage.value = '检查授权失败，请稍后重试'
+  }
+  if (reauthSessionId && reauthDialogVisible.value) {
+    reauthTimer = window.setTimeout(pollReauth, 6000)
+  }
+}
+
+const startReauth = async (row: Email) => {
+  closeReauth()
+  reauthEmail.value = row.email
+  reauthMessage.value = '正在向微软申请授权码...'
+  reauthDialogVisible.value = true
+  try {
+    const result = await oauthApi('/api/oauth/start', { email: row.email })
+    if (!reauthDialogVisible.value || reauthEmail.value !== row.email) return
+    reauthSessionId = result.session_id
+    reauthUserCode.value = result.user_code
+    reauthVerificationUri.value = result.verification_uri
+    reauthMessage.value = '请在微软页面输入验证码、登录并完成验证；此页面将自动检测结果'
+    reauthTimer = window.setTimeout(pollReauth, Math.max(5000, Number(result.interval || 5) * 1000))
+  } catch (error) {
+    reauthMessage.value = error instanceof Error ? error.message : '无法开始授权'
+  }
 }
 
 const upload = ref<UploadInstance>()
@@ -416,6 +500,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.clearTimeout(syncTimer)
+  closeReauth()
   formResizeObserver?.disconnect()
   paginationResizeObserver?.disconnect()
 })
