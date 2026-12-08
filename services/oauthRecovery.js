@@ -24,7 +24,7 @@ function clientId() {
 function cleanExpired() {
   const now = Date.now();
   for (const [id, job] of sessions) {
-    if (job.expiresAt <= now && job.state === 'pending') {
+    if (job.expiresAt <= now && job.state === 'pending' && !job.accessToken) {
       job.state = 'expired';
       job.message = '授权码已过期，请重新开始';
       job.finishedAt = now;
@@ -56,6 +56,7 @@ function finish(job, state, message) {
   job.finishedAt = Date.now();
   job.deviceCode = null;
   job.accessToken = null;
+  job.refreshToken = null;
   if (job.timer) clearTimeout(job.timer);
   job.timer = null;
 }
