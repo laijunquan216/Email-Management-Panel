@@ -67,10 +67,14 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="备注" min-width="200">
+        <el-table-column label="备注" min-width="340">
           <template #default="scope">
             <el-input
               v-model="scope.row.note"
+              class="note-input"
+              type="textarea"
+              :rows="2"
+              :autosize="{ minRows: 2, maxRows: 4 }"
               placeholder="填写备注"
               @change="saveList"
               clearable
@@ -865,6 +869,17 @@ const viewPost = (post: Post) => {
 .password-cell {
   color: #6f7f95;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.note-input {
+  width: 100%;
+}
+
+.note-input :deep(.el-textarea__inner) {
+  min-height: 54px !important;
+  line-height: 1.45;
+  padding: 8px 10px;
+  resize: vertical;
 }
 
 .op-btns {
