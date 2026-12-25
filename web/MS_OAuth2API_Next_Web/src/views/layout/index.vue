@@ -17,17 +17,12 @@
           {{ item.title }}
         </button>
       </div>
+      <div class="sidebar-footer">
+        <el-button class="sidebar-logout" text @click="logout">退出登录</el-button>
+      </div>
     </aside>
 
     <main class="main-panel">
-      <header class="top-bar">
-        <div class="page-heading">
-          <span class="brand-label">邮箱管家</span>
-          <span class="heading-separator">/</span>
-          <strong>{{ pageTitle }}</strong>
-        </div>
-        <el-button plain @click="logout">退出登录</el-button>
-      </header>
       <section class="page-content">
         <router-view />
       </section>
@@ -80,7 +75,9 @@ const logout = async () => {
 }
 
 .sidebar {
+  position: relative;
   width: 250px;
+  min-height: 100vh;
   background: linear-gradient(180deg, #5ea0ff 0%, #4f86f2 100%);
   color: #fff;
   padding: 26px 20px;
@@ -130,40 +127,34 @@ const logout = async () => {
   color: #fff;
 }
 
+.sidebar-footer {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  bottom: 22px;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  padding-top: 12px;
+}
+
+.sidebar-logout {
+  width: 100%;
+  justify-content: flex-start;
+  color: #eef5ff;
+  padding-left: 16px;
+}
+
+.sidebar-logout:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+}
+
 .main-panel {
   flex: 1;
   min-width: 0;
 }
 
-.top-bar {
-  min-height: 64px;
-  padding: 12px 30px;
-  background: #fff;
-  border-bottom: 1px solid #e8edf7;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.page-heading {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: #23324d;
-  font-size: 18px;
-}
-
-.brand-label {
-  color: #8a98ad;
-  font-size: 14px;
-}
-
-.heading-separator {
-  color: #c3ccd8;
-}
-
 .page-content {
-  padding: 24px;
+  padding: 18px 24px 24px;
 }
 
 @media (max-width: 900px) {
