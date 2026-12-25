@@ -31,7 +31,6 @@
 </template>
 
 <script lang="ts" setup>
-import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import router from '@/router'
@@ -43,12 +42,6 @@ const menuItems = [
 ]
 
 const route = useRoute()
-
-const pageTitle = computed(() => {
-  if (route.name === 'email') return '邮箱列表'
-  if (route.name === 'important') return '重要邮箱'
-  return '控制台总览'
-})
 
 const go = (name: string) => {
   router.push({ name })
