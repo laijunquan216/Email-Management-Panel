@@ -381,7 +381,7 @@ const fetchServerList = async () => {
     }
     throw new Error('invalid response')
   } catch (_error) {
-    mailList.value = mailList.value.map((item) => ({ ...item, note: item.note || '', tokenStatus: item.tokenStatus || '未检测' }))
+    mailList.value = mailList.value.map((item) => ({ ...item, note: item.note || '', tokenStatus: item.tokenStatus || '未检测', isImportant: Boolean(item.isImportant) }))
     tablePagination.value.total = mailList.value.length
     if (mailList.value.length) ElMessage.warning('服务器数据读取失败，已使用浏览器本地缓存数据')
   }
