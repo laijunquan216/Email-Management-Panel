@@ -80,12 +80,12 @@
       >
         <el-table-column type="selection" width="36" />
         <el-table-column type="index" label="#" width="38" />
-        <el-table-column label="邮箱" width="270">
+        <el-table-column label="邮箱" width="240" show-overflow-tooltip>
           <template #default="scope">
             <el-button class="copyable-cell" link @click="copyToClipboard(scope.row.email, '邮箱')">{{ scope.row.email }}</el-button>
           </template>
         </el-table-column>
-        <el-table-column label="邮箱密码" width="140">
+        <el-table-column label="邮箱密码" width="120" show-overflow-tooltip>
           <template #default="scope">
             <el-button class="copyable-cell password-cell" link @click="copyToClipboard(scope.row.password, '邮箱密码')">{{ scope.row.password }}</el-button>
           </template>
@@ -106,14 +106,14 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="令牌状态" width="110">
+        <el-table-column label="令牌状态" width="100">
           <template #default="scope">
             <el-tag :type="statusTagType(scope.row.tokenStatus)">{{ scope.row.tokenStatus || '未检测' }}</el-tag>
             <el-button link type="primary" @click="checkToken(scope.row)">检测</el-button>
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="360" fixed="right">
+        <el-table-column label="操作" width="410" header-align="right">
           <template #default="scope">
             <div class="op-btns">
               <el-button size="small" type="primary" @click="handleEdit(scope.row, scope.$index)">编辑</el-button>
@@ -723,7 +723,7 @@ const handleTableCurrentChange = (val: number) => (tablePagination.value.current
 const formHeight = ref(0)
 const tablePaginationHeight = ref(0)
 const calcTableHeight = computed(
-  () => `calc(100vh - ${formHeight.value}px - ${tablePaginationHeight.value}px - 260px)`
+  () => `calc(100vh - ${formHeight.value}px - ${tablePaginationHeight.value}px - 120px)`
 )
 
 let formResizeObserver: ResizeObserver | null = null
@@ -920,11 +920,13 @@ const viewPost = (post: Post) => {
 .op-btns {
   display: flex;
   flex-wrap: nowrap;
-  gap: 8px;
+  gap: 4px;
+  justify-content: flex-end;
 }
 
 .op-btns :deep(.el-button) {
   margin-left: 0;
+  padding: 6px 8px;
 }
 
 </style>
