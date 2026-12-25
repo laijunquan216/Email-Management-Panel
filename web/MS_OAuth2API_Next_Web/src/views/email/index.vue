@@ -26,17 +26,44 @@
         </el-form-item>
         <el-form-item><el-button type="success" @click="handleAdd">导入邮箱</el-button></el-form-item>
         <el-form-item><el-button type="success" @click="dialogCopyVisible = true">粘贴导入</el-button></el-form-item>
-        <el-form-item><el-button type="warning" @click="handleBatchExport">批量导出</el-button></el-form-item>
-        <el-form-item><el-button type="warning" @click="handleExportAll">全部导出</el-button></el-form-item>
-        <el-form-item><el-button type="primary" @click="exportBackup">导出备份</el-button></el-form-item>
-        <el-form-item><el-button type="info" @click="openBackupPicker">恢复备份</el-button></el-form-item>
+        <el-form-item>
+          <el-dropdown split-button type="warning" @command="handleExportCommand" @click="handleExportAll">
+            导出
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="batch">导出选中邮箱</el-dropdown-item>
+                <el-dropdown-item command="all">导出全部邮箱</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </el-form-item>
+        <el-form-item>
+          <el-dropdown split-button type="primary" @command="handleBackupCommand" @click="exportBackup">
+            备份
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="export">导出备份</el-dropdown-item>
+                <el-dropdown-item command="restore">恢复备份</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </el-form-item>
         <el-form-item>
           <el-button type="primary" @click="moveSelectedMailbox">
             {{ isImportantView ? '移回全部邮箱' : '移入重要邮箱' }}
           </el-button>
         </el-form-item>
-        <el-form-item><el-button type="warning" @click="handleBatchDelete">批量删除</el-button></el-form-item>
-        <el-form-item><el-button type="danger" @click="handleDeleteAll">全部删除</el-button></el-form-item>
+        <el-form-item>
+          <el-dropdown split-button type="danger" @command="handleDeleteCommand" @click="handleBatchDelete">
+            删除
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="batch">删除选中邮箱</el-dropdown-item>
+                <el-dropdown-item command="all">删除全部邮箱</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </el-form-item>
       </el-form>
     </el-card>
     <input ref="backupInput" type="file" accept=".json,application/json" class="backup-input" @change="handleBackupFileChange" />
@@ -51,20 +78,20 @@
         size="large"
         @selection-change="handleSelectionChange"
       >
-        <el-table-column type="selection" width="44" />
-        <el-table-column type="index" label="#" width="58" />
-        <el-table-column label="邮箱" min-width="220">
+        <el-table-column type="selection" width="36" />
+        <el-table-column type="index" label="#" width="38" />
+        <el-table-column label="邮箱" width="270">
           <template #default="scope">
             <el-button class="copyable-cell" link @click="copyToClipboard(scope.row.email, '邮箱')">{{ scope.row.email }}</el-button>
           </template>
         </el-table-column>
-        <el-table-column label="邮箱密码" min-width="150">
+        <el-table-column label="邮箱密码" width="140">
           <template #default="scope">
             <el-button class="copyable-cell password-cell" link @click="copyToClipboard(scope.row.password, '邮箱密码')">{{ scope.row.password }}</el-button>
           </template>
         </el-table-column>
 
-        <el-table-column label="备注" min-width="340">
+        <el-table-column label="备注" width="300">
           <template #default="scope">
             <el-input
               v-model="scope.row.note"
@@ -79,7 +106,7 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="令牌状态" width="170">
+        <el-table-column label="令牌状态" width="110">
           <template #default="scope">
             <el-tag :type="statusTagType(scope.row.tokenStatus)">{{ scope.row.tokenStatus || '未检测' }}</el-tag>
             <el-button link type="primary" @click="checkToken(scope.row)">检测</el-button>
@@ -507,6 +534,11 @@ const handleExportAll = () => {
   exportList(mailList.value, 'all_mails.txt')
 }
 
+const handleExportCommand = (command: string) => {
+  if (command === 'batch') handleBatchExport()
+  if (command === 'all') handleExportAll()
+}
+
 const BACKUP_SCHEMA_VERSION = 1
 const EMERGENCY_BACKUP_KEY = 'emailPanelEmergencyBackup'
 
@@ -537,6 +569,11 @@ const exportBackup = () => {
     accounts: mailList.value,
   }, `email-panel-backup-${stamp}.json`)
   ElMessage.success('完整备份已导出，请妥善保管')
+}
+
+const handleBackupCommand = (command: string) => {
+  if (command === 'export') exportBackup()
+  if (command === 'restore') openBackupPicker()
 }
 
 const normalizeBackupAccount = (item: any): Email | null => {
@@ -609,6 +646,11 @@ const handleDeleteAll = () => {
   tablePagination.value.total = 0
   saveList()
   multipleTableRef.value?.clearSelection()
+}
+
+const handleDeleteCommand = (command: string) => {
+  if (command === 'batch') handleBatchDelete()
+  if (command === 'all') handleDeleteAll()
 }
 
 const dialogEditVisible = ref(false)
@@ -819,14 +861,15 @@ const viewPost = (post: Post) => {
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: thin;
+  gap: 6px;
 }
 
 .toolbar-card :deep(.el-form-item) {
-  flex: 0 0 auto;
-  margin: 0;
+  margin-right: 0;
+}
+
+.toolbar-card :deep(.el-input) {
+  width: 120px;
 }
 
 .table-card :deep(.el-card__body) {
