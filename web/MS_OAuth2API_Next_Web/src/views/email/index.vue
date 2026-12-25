@@ -30,7 +30,11 @@
         <el-form-item><el-button type="warning" @click="handleExportAll">全部导出</el-button></el-form-item>
         <el-form-item><el-button type="primary" @click="exportBackup">导出备份</el-button></el-form-item>
         <el-form-item><el-button type="info" @click="openBackupPicker">恢复备份</el-button></el-form-item>
-        <el-form-item><el-button type="info" plain :disabled="!hasEmergencyBackup" @click="restoreEmergencyBackup">恢复本地快照</el-button></el-form-item>
+        <el-form-item>
+          <el-button type="primary" @click="moveSelectedMailbox">
+            {{ isImportantView ? '移回全部邮箱' : '移入重要邮箱' }}
+          </el-button>
+        </el-form-item>
         <el-form-item><el-button type="warning" @click="handleBatchDelete">批量删除</el-button></el-form-item>
         <el-form-item><el-button type="danger" @click="handleDeleteAll">全部删除</el-button></el-form-item>
       </el-form>
@@ -47,13 +51,6 @@
         size="large"
         @selection-change="handleSelectionChange"
       >
-        <el-table-column label="标记" width="68" align="center">
-          <template #default="scope">
-            <el-button class="star-button" link :title="scope.row.isImportant ? '取消重要标记' : '标记为重要邮箱'" @click.stop="toggleImportant(scope.row)">
-              <span :class="{ 'star-active': scope.row.isImportant }">★</span>
-            </el-button>
-          </template>
-        </el-table-column>
         <el-table-column type="selection" width="44" />
         <el-table-column type="index" label="#" width="58" />
         <el-table-column label="邮箱" min-width="220">
@@ -89,7 +86,7 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="操作" width="450">
+        <el-table-column label="操作" width="360" fixed="right">
           <template #default="scope">
             <div class="op-btns">
               <el-button size="small" type="primary" @click="handleEdit(scope.row, scope.$index)">编辑</el-button>
@@ -257,12 +254,6 @@ const copyToClipboard = async (value: string, label: string) => {
   ElMessage.success(label + '已复制')
 }
 
-const toggleImportant = (row: Email) => {
-  row.isImportant = !row.isImportant
-  saveList()
-  ElMessage.success(row.isImportant ? '已标记为重要邮箱' : '已取消重要标记')
-}
-
 const oauthApi = async (path: string, body: object) => {
   const response = await fetch(path, {
     method: 'POST',
@@ -417,7 +408,10 @@ const saveList = () => {
 }
 
 const tablePagination = ref({ currentPage: 1, pageSize: 20, total: mailList.value.length })
-const visibleMailList = computed(() => route.name === 'important' ? mailList.value.filter((item) => item.isImportant) : mailList.value)
+const isImportantView = computed(() => route.name === 'important')
+const visibleMailList = computed(() => isImportantView.value
+  ? mailList.value.filter((item) => item.isImportant)
+  : mailList.value.filter((item) => !item.isImportant))
 const tableTotal = computed(() => visibleMailList.value.length)
 const tableMailList = computed(() => {
   const start = (tablePagination.value.currentPage - 1) * tablePagination.value.pageSize
@@ -426,6 +420,20 @@ const tableMailList = computed(() => {
 
 const handleSelectionChange = (val: Email[]) => {
   multipleSelection.value = val
+}
+
+const moveSelectedMailbox = () => {
+  if (!multipleSelection.value.length) {
+    return ElMessage.warning('请先勾选要迁移的邮箱')
+  }
+  const movingToImportant = !isImportantView.value
+  multipleSelection.value.forEach((item) => {
+    item.isImportant = movingToImportant
+  })
+  saveList()
+  multipleTableRef.value?.clearSelection()
+  tablePagination.value.currentPage = 1
+  ElMessage.success(movingToImportant ? '已移入重要邮箱' : '已移回全部邮箱')
 }
 
 const handleExceed: UploadProps['onExceed'] = (files) => {
@@ -826,6 +834,20 @@ const viewPost = (post: Post) => {
   border-radius: 16px;
 }
 
+.toolbar-card :deep(.el-form) {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.toolbar-card :deep(.el-form-item) {
+  flex: 0 0 auto;
+  margin: 0;
+}
+
 .table-card :deep(.el-card__body) {
   padding: 14px 16px;
 }
@@ -843,17 +865,6 @@ const viewPost = (post: Post) => {
   margin-top: 16px;
   display: flex;
   justify-content: center;
-}
-
-.star-button {
-  padding: 0;
-  font-size: 22px;
-  color: #c5cedb;
-}
-
-.star-button:hover,
-.star-button .star-active {
-  color: #f2b843;
 }
 
 .copyable-cell {
