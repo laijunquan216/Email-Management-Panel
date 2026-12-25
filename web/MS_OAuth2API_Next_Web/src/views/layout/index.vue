@@ -43,13 +43,18 @@ import router from '@/router'
 const menuItems = [
   { title: '总览', routeName: 'home' },
   { title: '邮箱列表', routeName: 'email' },
+  { title: '重要邮箱', routeName: 'important' },
 ]
 
 const route = useRoute()
 
-const pageTitle = computed(() => (route.name === 'email' ? '邮箱管理' : '控制台总览'))
+const pageTitle = computed(() => {
+  if (route.name === 'email') return '邮箱管理'
+  if (route.name === 'important') return '重要邮箱'
+  return '控制台总览'
+})
 const pageDesc = computed(() =>
-  route.name === 'email' ? '管理您的所有邮箱账号' : '欢迎使用邮箱管理后台'
+  route.name === 'email' ? '管理您的所有邮箱账号' : route.name === 'important' ? '查看已标记的重要邮箱账号' : '欢迎使用邮箱管理后台'
 )
 
 const go = (name: string) => {
