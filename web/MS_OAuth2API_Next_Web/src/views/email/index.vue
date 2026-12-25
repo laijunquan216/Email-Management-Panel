@@ -355,7 +355,6 @@ const multipleSelection = ref<Email[]>([])
 const dialogCopyVisible = ref(false)
 const copyTextarea = ref('')
 const backupInput = ref<HTMLInputElement>()
-const hasEmergencyBackup = ref(Boolean(localStorage.getItem('emailPanelEmergencyBackup')))
 
 const LOCAL_FALLBACK_KEY = 'localMailList'
 
@@ -517,7 +516,6 @@ const createEmergencyBackup = () => {
     createdAt: new Date().toISOString(),
     accounts: mailList.value,
   }))
-  hasEmergencyBackup.value = true
 }
 
 const downloadJson = (payload: object, filename: string) => {
@@ -593,23 +591,6 @@ const handleBackupFileChange = async (event: Event) => {
     ElMessage.error(error instanceof Error ? error.message : '备份文件读取失败')
   } finally {
     input.value = ''
-  }
-}
-
-const restoreEmergencyBackup = async () => {
-  const raw = localStorage.getItem(EMERGENCY_BACKUP_KEY)
-  if (!raw) {
-    hasEmergencyBackup.value = false
-    return ElMessage.warning('没有可恢复的本地应急快照')
-  }
-  try {
-    const payload = JSON.parse(raw)
-    const accounts = Array.isArray(payload?.accounts)
-      ? payload.accounts.map(normalizeBackupAccount).filter((item: Email | null): item is Email => Boolean(item))
-      : []
-    await applyBackupAccounts(accounts, '本地应急快照')
-  } catch (_error) {
-    ElMessage.error('本地应急快照已损坏，无法恢复')
   }
 }
 
