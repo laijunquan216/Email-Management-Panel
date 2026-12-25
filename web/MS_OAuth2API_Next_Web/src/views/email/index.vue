@@ -28,10 +28,14 @@
         <el-form-item><el-button type="success" @click="dialogCopyVisible = true">粘贴导入</el-button></el-form-item>
         <el-form-item><el-button type="warning" @click="handleBatchExport">批量导出</el-button></el-form-item>
         <el-form-item><el-button type="warning" @click="handleExportAll">全部导出</el-button></el-form-item>
+        <el-form-item><el-button type="primary" @click="exportBackup">导出备份</el-button></el-form-item>
+        <el-form-item><el-button type="info" @click="openBackupPicker">恢复备份</el-button></el-form-item>
+        <el-form-item><el-button type="info" plain :disabled="!hasEmergencyBackup" @click="restoreEmergencyBackup">恢复本地快照</el-button></el-form-item>
         <el-form-item><el-button type="warning" @click="handleBatchDelete">批量删除</el-button></el-form-item>
         <el-form-item><el-button type="danger" @click="handleDeleteAll">全部删除</el-button></el-form-item>
       </el-form>
     </el-card>
+    <input ref="backupInput" type="file" accept=".json,application/json" class="backup-input" @change="handleBackupFileChange" />
 
     <el-card shadow="never" class="table-card">
       <el-table
@@ -355,6 +359,8 @@ const toolForm = ref({ splitSymbol: '----' })
 const multipleSelection = ref<Email[]>([])
 const dialogCopyVisible = ref(false)
 const copyTextarea = ref('')
+const backupInput = ref<HTMLInputElement>()
+const hasEmergencyBackup = ref(Boolean(localStorage.getItem('emailPanelEmergencyBackup')))
 
 const LOCAL_FALLBACK_KEY = 'localMailList'
 
@@ -490,8 +496,114 @@ const handleExportAll = () => {
   exportList(mailList.value, 'all_mails.txt')
 }
 
+const BACKUP_SCHEMA_VERSION = 1
+const EMERGENCY_BACKUP_KEY = 'emailPanelEmergencyBackup'
+
+const createEmergencyBackup = () => {
+  localStorage.setItem(EMERGENCY_BACKUP_KEY, JSON.stringify({
+    version: BACKUP_SCHEMA_VERSION,
+    createdAt: new Date().toISOString(),
+    accounts: mailList.value,
+  }))
+  hasEmergencyBackup.value = true
+}
+
+const downloadJson = (payload: object, filename: string) => {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+
+const exportBackup = () => {
+  if (!mailList.value.length) return ElMessage.warning('暂无邮箱数据，无法导出备份')
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+  downloadJson({
+    version: BACKUP_SCHEMA_VERSION,
+    exportedAt: new Date().toISOString(),
+    source: 'Email-Management-Panel',
+    accounts: mailList.value,
+  }, `email-panel-backup-${stamp}.json`)
+  ElMessage.success('完整备份已导出，请妥善保管')
+}
+
+const normalizeBackupAccount = (item: any): Email | null => {
+  if (!item || typeof item.email !== 'string' || !item.email.trim()) return null
+  return {
+    email: item.email,
+    password: String(item.password || ''),
+    client_id: String(item.client_id || ''),
+    refresh_token: String(item.refresh_token || ''),
+    note: String(item.note || ''),
+    tokenStatus: String(item.tokenStatus || '未检测'),
+    tokenRevision: item.tokenRevision,
+    isImportant: Boolean(item.isImportant),
+  }
+}
+
+const openBackupPicker = () => backupInput.value?.click()
+
+const applyBackupAccounts = async (accounts: Email[], source: string) => {
+  if (!accounts.length) {
+    ElMessage.warning('备份中没有可恢复的邮箱数据')
+    return
+  }
+  try {
+    await ElMessageBox.confirm(`将使用${source}替换当前全部邮箱数据，共 ${accounts.length} 条。是否继续？`, '恢复备份确认', {
+      confirmButtonText: '恢复',
+      cancelButtonText: '取消',
+      type: 'warning',
+    })
+  } catch (_error) {
+    return
+  }
+  createEmergencyBackup()
+  mailList.value = accounts
+  tablePagination.value.currentPage = 1
+  tablePagination.value.total = accounts.length
+  multipleTableRef.value?.clearSelection()
+  saveList()
+  ElMessage.success(`已恢复 ${accounts.length} 条邮箱数据`)
+}
+
+const handleBackupFileChange = async (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  try {
+    const payload = JSON.parse(await file.text())
+    if (!Array.isArray(payload?.accounts)) throw new Error('备份文件格式不正确')
+    const accounts = payload.accounts.map(normalizeBackupAccount).filter((item: Email | null): item is Email => Boolean(item))
+    await applyBackupAccounts(accounts, '备份文件')
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '备份文件读取失败')
+  } finally {
+    input.value = ''
+  }
+}
+
+const restoreEmergencyBackup = async () => {
+  const raw = localStorage.getItem(EMERGENCY_BACKUP_KEY)
+  if (!raw) {
+    hasEmergencyBackup.value = false
+    return ElMessage.warning('没有可恢复的本地应急快照')
+  }
+  try {
+    const payload = JSON.parse(raw)
+    const accounts = Array.isArray(payload?.accounts)
+      ? payload.accounts.map(normalizeBackupAccount).filter((item: Email | null): item is Email => Boolean(item))
+      : []
+    await applyBackupAccounts(accounts, '本地应急快照')
+  } catch (_error) {
+    ElMessage.error('本地应急快照已损坏，无法恢复')
+  }
+}
+
 const handleBatchDelete = () => {
   if (!multipleSelection.value.length) return ElMessage.warning('请选择要删除的邮箱')
+  createEmergencyBackup()
   mailList.value = mailList.value.filter((item) => !multipleSelection.value.includes(item))
   tablePagination.value.total = mailList.value.length
   multipleTableRef.value?.clearSelection()
@@ -499,6 +611,7 @@ const handleBatchDelete = () => {
 }
 
 const handleDeleteAll = () => {
+  createEmergencyBackup()
   mailList.value = []
   tablePagination.value.total = 0
   saveList()
@@ -524,6 +637,7 @@ const handleSave = () => {
 }
 
 const handleDelete = (_row: Email, index: number) => {
+  createEmergencyBackup()
   const realIndex = mailList.value.findIndex((item) => item.email === _row.email)
   if (realIndex < 0) return
   mailList.value.splice(realIndex, 1)
@@ -710,6 +824,10 @@ const viewPost = (post: Post) => {
 
 .table-card :deep(.el-card__body) {
   padding: 14px 16px;
+}
+
+.backup-input {
+  display: none;
 }
 
 .custom-upload :deep(.el-upload__tip),
