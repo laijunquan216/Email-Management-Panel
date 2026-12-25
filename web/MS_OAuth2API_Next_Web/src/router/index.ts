@@ -26,6 +26,11 @@ const router = createRouter({
           name: 'email',
           component: () => import('@/views/email/index.vue'),
         },
+        {
+          path: '/important',
+          name: 'important',
+          component: () => import('@/views/email/index.vue'),
+        },
       ],
     },
   ],
