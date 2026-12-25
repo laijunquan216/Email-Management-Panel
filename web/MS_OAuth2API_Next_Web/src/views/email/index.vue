@@ -43,10 +43,25 @@
         size="large"
         @selection-change="handleSelectionChange"
       >
+        <el-table-column label="标记" width="68" align="center">
+          <template #default="scope">
+            <el-button class="star-button" link :title="scope.row.isImportant ? '取消重要标记' : '标记为重要邮箱'" @click.stop="toggleImportant(scope.row)">
+              <span :class="{ 'star-active': scope.row.isImportant }">★</span>
+            </el-button>
+          </template>
+        </el-table-column>
         <el-table-column type="selection" width="44" />
         <el-table-column type="index" label="#" width="58" />
-        <el-table-column show-overflow-tooltip prop="email" label="邮箱" min-width="220" />
-        <el-table-column show-overflow-tooltip prop="password" label="邮箱密码" min-width="150" />
+        <el-table-column label="邮箱" min-width="220">
+          <template #default="scope">
+            <el-button class="copyable-cell" link @click="copyToClipboard(scope.row.email, '邮箱')">{{ scope.row.email }}</el-button>
+          </template>
+        </el-table-column>
+        <el-table-column label="邮箱密码" min-width="150">
+          <template #default="scope">
+            <el-button class="copyable-cell password-cell" link @click="copyToClipboard(scope.row.password, '邮箱密码')">{{ scope.row.password }}</el-button>
+          </template>
+        </el-table-column>
 
         <el-table-column label="备注" min-width="200">
           <template #default="scope">
@@ -86,7 +101,7 @@
           v-model:page-size="tablePagination.pageSize"
           :page-sizes="[5, 10, 20, 50, 100]"
           layout="total, sizes, prev, pager, next"
-          :total="tablePagination.total"
+          :total="tableTotal"
           @size-change="handleTableSizeChange"
           @current-change="handleTableCurrentChange"
         />
@@ -159,6 +174,7 @@
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { genFileId, ElMessage, ElMessageBox } from 'element-plus'
 import { Plus as FilesIcon } from '@element-plus/icons-vue'
+import { useRoute } from 'vue-router'
 import type { UploadInstance, UploadProps, UploadRawFile, TableInstance, FormInstance } from 'element-plus'
 
 interface Email {
@@ -169,6 +185,7 @@ interface Email {
   note: string
   tokenStatus: string
   tokenRevision?: string
+  isImportant?: boolean
 }
 
 interface Post {
@@ -187,6 +204,7 @@ const reauthUserCode = ref('')
 const reauthVerificationUri = ref('')
 const reauthState = ref('pending')
 const reauthPassword = ref('')
+const route = useRoute()
 let reauthSessionId = ''
 let reauthTimer: number | undefined
 
@@ -209,6 +227,32 @@ const copyReauthPassword = async () => {
   } catch (_error) {
     ElMessage.error('无法复制，请使用 HTTPS 打开面板或在编辑页面查看密码')
   }
+}
+
+const copyToClipboard = async (value: string, label: string) => {
+  if (!value) {
+    ElMessage.warning(label + '为空，无法复制')
+    return
+  }
+  try {
+    await navigator.clipboard.writeText(value)
+  } catch (_error) {
+    const textarea = document.createElement('textarea')
+    textarea.value = value
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.appendChild(textarea)
+    textarea.select()
+    document.execCommand('copy')
+    document.body.removeChild(textarea)
+  }
+  ElMessage.success(label + '已复制')
+}
+
+const toggleImportant = (row: Email) => {
+  row.isImportant = !row.isImportant
+  saveList()
+  ElMessage.success(row.isImportant ? '已标记为重要邮箱' : '已取消重要标记')
 }
 
 const oauthApi = async (path: string, body: object) => {
@@ -315,7 +359,7 @@ const copyTextarea = ref('')
 const LOCAL_FALLBACK_KEY = 'localMailList'
 
 const mailList = ref<Email[]>(JSON.parse(localStorage.getItem(LOCAL_FALLBACK_KEY) || '[]'))
-mailList.value = mailList.value.map((item) => ({ ...item, note: item.note || '', tokenStatus: item.tokenStatus || '未检测' }))
+mailList.value = mailList.value.map((item) => ({ ...item, note: item.note || '', tokenStatus: item.tokenStatus || '未检测', isImportant: Boolean(item.isImportant) }))
 
 let syncTimer: number | undefined
 
@@ -324,7 +368,7 @@ const fetchServerList = async () => {
     const response = await fetch('/api/accounts', { credentials: 'include' })
     const data = await response.json()
     if (response.ok && data.code === '200' && Array.isArray(data.data)) {
-      mailList.value = data.data.map((item: Email) => ({ ...item, note: item.note || '', tokenStatus: item.tokenStatus || '未检测' }))
+      mailList.value = data.data.map((item: Email) => ({ ...item, note: item.note || '', tokenStatus: item.tokenStatus || '未检测', isImportant: Boolean(item.isImportant) }))
       tablePagination.value.total = mailList.value.length
       localStorage.setItem(LOCAL_FALLBACK_KEY, JSON.stringify(mailList.value))
       return
@@ -363,9 +407,11 @@ const saveList = () => {
 }
 
 const tablePagination = ref({ currentPage: 1, pageSize: 20, total: mailList.value.length })
+const visibleMailList = computed(() => route.name === 'important' ? mailList.value.filter((item) => item.isImportant) : mailList.value)
+const tableTotal = computed(() => visibleMailList.value.length)
 const tableMailList = computed(() => {
   const start = (tablePagination.value.currentPage - 1) * tablePagination.value.pageSize
-  return mailList.value.slice(start, start + tablePagination.value.pageSize)
+  return visibleMailList.value.slice(start, start + tablePagination.value.pageSize)
 })
 
 const handleSelectionChange = (val: Email[]) => {
@@ -397,7 +443,7 @@ const parseFileContent = (file: UploadRawFile) => {
 
 const parseLine = (line: string): Email => {
   const [email = '', password = '', client_id = '', refresh_token = '', note = ''] = line.split(toolForm.value.splitSymbol)
-  return { email, password, client_id, refresh_token, note, tokenStatus: '未检测' }
+  return { email, password, client_id, refresh_token, note, tokenStatus: '未检测', isImportant: false }
 }
 
 const handleAdd = () => {
@@ -460,11 +506,11 @@ const handleDeleteAll = () => {
 }
 
 const dialogEditVisible = ref(false)
-const editForm = ref<Email>({ email: '', password: '', client_id: '', refresh_token: '', note: '', tokenStatus: '未检测' })
+const editForm = ref<Email>({ email: '', password: '', client_id: '', refresh_token: '', note: '', tokenStatus: '未检测', isImportant: false })
 const editIndex = ref(-1)
 
 const handleEdit = (row: Email, index: number) => {
-  editIndex.value = (tablePagination.value.currentPage - 1) * tablePagination.value.pageSize + index
+  editIndex.value = mailList.value.findIndex((item) => item.email === row.email)
   editForm.value = JSON.parse(JSON.stringify(row))
   dialogEditVisible.value = true
 }
@@ -478,7 +524,8 @@ const handleSave = () => {
 }
 
 const handleDelete = (_row: Email, index: number) => {
-  const realIndex = (tablePagination.value.currentPage - 1) * tablePagination.value.pageSize + index
+  const realIndex = mailList.value.findIndex((item) => item.email === _row.email)
+  if (realIndex < 0) return
   mailList.value.splice(realIndex, 1)
   tablePagination.value.total = mailList.value.length
   saveList()
@@ -567,7 +614,7 @@ const postList = ref<Post[]>([])
 const postTitle = ref('')
 const postLoading = ref(false)
 const boxType = ref('INBOX')
-const nowPost = ref<Email>({ email: '', password: '', client_id: '', refresh_token: '', note: '', tokenStatus: '未检测' })
+const nowPost = ref<Email>({ email: '', password: '', client_id: '', refresh_token: '', note: '', tokenStatus: '未检测', isImportant: false })
 
 const getPosts = async (email: string, password: string, client_id: string, refresh_token: string, mailbox: string) => {
   postLoading.value = true
@@ -674,6 +721,32 @@ const viewPost = (post: Post) => {
   margin-top: 16px;
   display: flex;
   justify-content: center;
+}
+
+.star-button {
+  padding: 0;
+  font-size: 22px;
+  color: #c5cedb;
+}
+
+.star-button:hover,
+.star-button .star-active {
+  color: #f2b843;
+}
+
+.copyable-cell {
+  max-width: 100%;
+  padding: 0;
+  color: #344563;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.password-cell {
+  color: #6f7f95;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
 .op-btns {
