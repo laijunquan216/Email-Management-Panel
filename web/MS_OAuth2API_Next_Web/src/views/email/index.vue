@@ -362,7 +362,7 @@ const saveList = () => {
   }, 300)
 }
 
-const tablePagination = ref({ currentPage: 1, pageSize: 10, total: mailList.value.length })
+const tablePagination = ref({ currentPage: 1, pageSize: 20, total: mailList.value.length })
 const tableMailList = computed(() => {
   const start = (tablePagination.value.currentPage - 1) * tablePagination.value.pageSize
   return mailList.value.slice(start, start + tablePagination.value.pageSize)
