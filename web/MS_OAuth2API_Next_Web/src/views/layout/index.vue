@@ -21,9 +21,10 @@
 
     <main class="main-panel">
       <header class="top-bar">
-        <div>
-          <h1>{{ pageTitle }}</h1>
-          <p>{{ pageDesc }}</p>
+        <div class="page-heading">
+          <span class="brand-label">邮箱管家</span>
+          <span class="heading-separator">/</span>
+          <strong>{{ pageTitle }}</strong>
         </div>
         <el-button plain @click="logout">退出登录</el-button>
       </header>
@@ -49,13 +50,10 @@ const menuItems = [
 const route = useRoute()
 
 const pageTitle = computed(() => {
-  if (route.name === 'email') return '邮箱管理'
+  if (route.name === 'email') return '邮箱列表'
   if (route.name === 'important') return '重要邮箱'
   return '控制台总览'
 })
-const pageDesc = computed(() =>
-  route.name === 'email' ? '管理您的所有邮箱账号' : route.name === 'important' ? '查看已标记的重要邮箱账号' : '欢迎使用邮箱管理后台'
-)
 
 const go = (name: string) => {
   router.push({ name })
@@ -138,8 +136,8 @@ const logout = async () => {
 }
 
 .top-bar {
-  min-height: 110px;
-  padding: 24px 36px;
+  min-height: 64px;
+  padding: 12px 30px;
   background: #fff;
   border-bottom: 1px solid #e8edf7;
   display: flex;
@@ -147,15 +145,21 @@ const logout = async () => {
   align-items: center;
 }
 
-h1 {
-  margin: 0;
-  font-size: 40px;
-  color: #1c3262;
+.page-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #23324d;
+  font-size: 18px;
 }
 
-p {
-  margin: 8px 0 0;
-  color: #7d8bb0;
+.brand-label {
+  color: #8a98ad;
+  font-size: 14px;
+}
+
+.heading-separator {
+  color: #c3ccd8;
 }
 
 .page-content {
@@ -167,8 +171,5 @@ p {
     width: 180px;
   }
 
-  h1 {
-    font-size: 28px;
-  }
 }
 </style>
